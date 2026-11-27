@@ -30,6 +30,20 @@ pub struct AudioCutterApp {
 }
 
 impl AudioCutterApp {
+    /// Creates new `AudioCutterApp` object instance and spawns audio thread.
+    ///
+    /// # Panics
+    ///
+    /// Panics if the OS fails to create a thread.
+    pub fn new(ctx: egui::Context) -> Self {
+        println!("[Audio Cutter App] Spawning audio thread ...");
+
+        Self {
+            audio_thread: Some(audio_thread::AudioThread::spawn(ctx)),
+            ..Default::default()
+        }
+    }
+
     /// Loads audio source of the current audio track.
     ///
     /// # Panics
@@ -66,7 +80,7 @@ impl AudioCutterApp {
 
         // Fold samples to only such a number of values, that corresponds to seconds
         let samples: Vec<f32> = samples
-            .chunks(rate as usize)
+            .chunks(rate.get() as usize)
             .map(|chunk| chunk.iter().fold(0.0, |acc, x| acc + x))
             .collect();
 
@@ -190,7 +204,7 @@ impl AudioCutterApp {
         }
 
         Frame::window(ui.style()).show(ui, |ui| {
-            ui.ctx().request_repaint();
+            ui.request_repaint();
 
             // Desired size of the frame with sound wave: occupy all available width (x-coordinate)
             // and use 25% of the width as height (y-coordinate)
@@ -233,8 +247,7 @@ impl AudioCutterApp {
 
     fn print_elapsed_time(&mut self, ui: &mut egui::Ui) {
         // Print elapsed time as minutes and seconds with two digits minimum (00:00)
-        let elapsed_duration =
-            std::time::Duration::from_secs_f32(self.audio_wave_position);
+        let elapsed_duration = std::time::Duration::from_secs_f32(self.audio_wave_position);
         let elapsed_duration = format!(
             "{:02}:{:02}",
             elapsed_duration.as_secs() / 60,
@@ -260,18 +273,26 @@ impl Default for AudioCutterApp {
 }
 
 impl eframe::App for AudioCutterApp {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        // No audio thread launched yet, start it:
-        if self.audio_thread.is_none() {
-            println!("[Audio Cutter App] Spawning audio thread ...");
-            self.audio_thread = Some(audio_thread::AudioThread::spawn(ctx));
+    fn logic(&mut self, _ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // logic() is called before ui() and also called when UI windows is hidden: update audio
+        // wave position even if UI isn't shown
+        if let PlaybackStatus::Playing = self.playback_status {
+            self.audio_wave_position = self.skipped_from_beg.as_secs_f32()
+                + self
+                .audio_thread
+                .as_ref()
+                .unwrap()
+                .time_elapsed()
+                .as_secs_f32();
         }
+    }
 
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         // TODO: Do we need egui::Windows for window resizing? It is not native OS window,
         // but a egui windows that is placed inside native
         // TODO: Place each widget handling in a separate method
         // When UI is updated, we show the following:
-        egui::CentralPanel::default().show(ctx, |ui| {
+        egui::CentralPanel::default().show(ui, |ui| {
             // New widget in the center:
             ui.vertical_centered(|ui| {
                 // Widget heading:
@@ -284,19 +305,6 @@ impl eframe::App for AudioCutterApp {
                         ui.label("Открытый файл:");
                         ui.label(picked_file.file_name().unwrap().to_str().unwrap());
                     });
-
-                    match self.playback_status {
-                        PlaybackStatus::Playing => {
-                            self.audio_wave_position = self.skipped_from_beg.as_secs_f32()
-                                + self
-                                .audio_thread
-                                .as_ref()
-                                .unwrap()
-                                .time_elapsed()
-                                .as_secs_f32();
-                        }
-                        _ => {}
-                    }
 
                     self.playback_control(ui);
 
@@ -313,7 +321,7 @@ impl eframe::App for AudioCutterApp {
                         )
                         .changed()
                     {
-                        ctx.request_repaint();
+                        ui.request_repaint();
                         // If audio wave position is changed with slider, start playing from the new
                         // position, if we are playing currently
                         // TODO: Extract sending Play to separate method

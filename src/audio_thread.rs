@@ -31,19 +31,20 @@ impl AudioThread {
     ///
     /// # Parameters
     ///
-    /// * `ui_ctx` - UI context handle, used by audio playback thread to force UI repainting.
+    /// * `ui_ctx` - UI context handle, moved into the audio playback thread, which uses it to
+    ///   force UI repainting.
     ///
     /// # Panics
     ///
     /// Panics if the OS fails to create a thread.
-    pub fn spawn(ui_ctx: &egui::Context) -> Self {
+    pub fn spawn(ui_ctx: egui::Context) -> Self {
         let (sender, receiver) = std::sync::mpsc::channel();
         let time_elapsed = Arc::new(Mutex::new(Duration::ZERO));
 
         let thread_ctx = ThreadContext {
             commands_receiver: receiver,
             time_elapsed: Arc::clone(&time_elapsed),
-            ui_ctx: ui_ctx.clone(),
+            ui_ctx,
         };
 
         let thread_handle = std::thread::spawn(move || {
@@ -101,9 +102,9 @@ struct ThreadContext {
 fn playback_audio(thread_ctx: ThreadContext) {
     // For default physical audio device, create output stream. Audio stream must exist, or playback
     // will end and attached handle will no longer work
-    let audio_stream = rodio::OutputStreamBuilder::open_default_stream().unwrap();
+    let audio_stream = rodio::DeviceSinkBuilder::open_default_sink().unwrap();
 
-    // Sink is a handle for easier playback control and represents audio track.
+    // Player is a handle for easier playback control and represents audio track.
     //
     // In fact, rodio itself spawns a background thread that is dedicated to reading from the
     // sources and sending the output to the device. Whenever you give up ownership of a Source
@@ -114,7 +115,7 @@ fn playback_audio(thread_ctx: ThreadContext) {
     // TODO: If we place Sink in main thread we will not able to update elapsed time, when no
     // TODO: actions are performed on the UI, right? As update() will not be called then. So
     // TODO: separate thread is needed anyway
-    let audio_sink = rodio::Sink::connect_new(audio_stream.mixer());
+    let audio_sink = rodio::Player::connect_new(audio_stream.mixer());
 
     loop {
         if audio_sink.empty() || audio_sink.is_paused() {
@@ -154,11 +155,11 @@ fn playback_audio(thread_ctx: ThreadContext) {
 ///
 /// * `thread_ctx` - playback context data, controlled by the audio playback thread.
 /// * `command` - the command to handle.
-/// * `audio_sink` - [rodio::Sink] that actually performs audio playback.
+/// * `audio_sink` - [rodio::Player] that actually performs audio playback.
 fn handle_command(
     thread_ctx: &ThreadContext,
     command: AudioControlCommand,
-    audio_sink: &rodio::Sink,
+    audio_sink: &rodio::Player,
 ) {
     match command {
         AudioControlCommand::Play(audio_source) => {

@@ -18,6 +18,10 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "Audio Cutter",
         window_options,
-        Box::new(|cc| Ok(Box::<audio_cutter_app::AudioCutterApp>::default())),
+        Box::new(|creation_context| {
+            Ok(Box::new(audio_cutter_app::AudioCutterApp::new(
+                creation_context.egui_ctx.clone(),
+            )))
+        }),
     )
 }
