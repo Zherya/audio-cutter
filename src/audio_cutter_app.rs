@@ -230,6 +230,18 @@ impl AudioCutterApp {
             ui.painter().extend(sample_bars);
         });
     }
+
+    fn print_elapsed_time(&mut self, ui: &mut egui::Ui) {
+        // Print elapsed time as minutes and seconds with two digits minimum (00:00)
+        let elapsed_duration =
+            std::time::Duration::from_secs_f32(self.audio_wave_position);
+        let elapsed_duration = format!(
+            "{:02}:{:02}",
+            elapsed_duration.as_secs() / 60,
+            elapsed_duration.as_secs() % 60
+        );
+        ui.label(elapsed_duration);
+    }
 }
 
 impl Default for AudioCutterApp {
@@ -323,15 +335,7 @@ impl eframe::App for AudioCutterApp {
                         }
                     }
 
-                    // Print elapsed time as minutes and seconds with two digits minimum (00:00)
-                    let elapsed_duration =
-                        std::time::Duration::from_secs_f32(self.audio_wave_position);
-                    let elapsed_duration = format!(
-                        "{:02}:{:02}",
-                        elapsed_duration.as_secs() / 60,
-                        elapsed_duration.as_secs() % 60
-                    );
-                    ui.label(elapsed_duration);
+                    self.print_elapsed_time(ui);
                 }
             });
         });
